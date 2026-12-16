@@ -51,3 +51,28 @@ test('right-leg compaction yields to a stroke in the candidate lane', async () =
   assert.equal(inner.circularPathData.rightFullExtent, 110);
   assert.equal(outer.circularPathData.rightFullExtent, 122);
 });
+
+test('movement checks include the final partial block and invalidate changed obstacles', async () => {
+  const {circularMoveGuard} = await helper;
+  const link = {path: 'M0 0L100 0', width: 2};
+  const obstacle = {path: 'M95 30L95 40', width: 2};
+  const canMove = circularMoveGuard({links: [link, obstacle], nodes: []});
+  const path = 'M0 10' + Array.from({length: 10}, (_,i) => 'L' + (i+1)*10 + ' 10').join('');
+  const moves = [{link, before: link.path, after: path, path}];
+  assert.equal(canMove(moves), true);
+  obstacle.path = 'M95 9L95 11';
+  assert.equal(canMove(moves), false);
+  obstacle.path = 'M95 11.5L95 20';
+  assert.equal(canMove(moves), false);
+  obstacle.path = 'M95 12L95 20';
+  assert.equal(canMove(moves), true);
+});
+
+test('moving an existing crossing cannot introduce a second crossing', async () => {
+  const {circularMoveGuard} = await helper;
+  const link = {path: 'M0 0L100 0', width: 2};
+  const obstacle = {path: 'M5 -5L5 20L95 20L95 5', width: 2};
+  const canMove = circularMoveGuard({links: [link, obstacle], nodes: []});
+  const path = 'M0 10' + Array.from({length: 10}, (_,i) => 'L' + (i+1)*10 + ' 10').join('');
+  assert.equal(canMove([{link, before: link.path, after: path, path}]), false);
+});

@@ -25,7 +25,7 @@ import {
   sortSourceLinks,
   sortTargetLinks,
 } from "./sortGraph.js";
-import { addCircularPathData } from "./circularPath.js";
+import { addCircularPathData, compactRenderedShelves } from "./circularPath.js";
 import { adjustSankeySize } from "./adjustSankeySize.js";
 import { adjustGraphExtents } from "./adjustGraphExtents.js";
 
@@ -3184,7 +3184,9 @@ class SankeyChart {
       this.config.links.virtualLinkType
     );
 
-    //not using resolveLinkOverlaps at the mo
+    // Evaluate clearance against the final routed paths, not their temporary segments.
+    compactRenderedShelves(this.graph, this.config.links.circularGap || 0,
+      this.config.nodes.circularSourceOrdering);
   }
 
   draw(id) {

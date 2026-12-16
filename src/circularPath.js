@@ -1,4 +1,4 @@
-import { compactCircularCorridorGaps } from "./circularCorridorCompaction.js";
+import { compactCircularCorridorGaps, compactRenderedLoops, fitShortTopShelves, lowerNestedRuns } from "./circularCorridorCompaction.js";
 import { compactRightTurnGaps } from "./rightTurnCompaction.js";
 import { separateCircularLegs } from "./circularLegClearance.js";
 import {preserveReturnBundleGroups, compactTopReturnShelves, groupTopSourceLegs, roundPinchedTopArrivals, clearForeignSourceSelfLoops} from "./returnBundleGroups.js";
@@ -4964,6 +4964,7 @@ export function addCircularPathData(
     }
     finalTopShelves = orderedSweepShelves;
 
+    var raised = new Map();
     var minInnerTopEdgeByColumn = {};
     for (var topIndex = 0; topIndex < finalTopShelves.length; topIndex++) {
       var outerShelf = finalTopShelves[topIndex];
@@ -4982,6 +4983,7 @@ export function addCircularPathData(
       var maxCol = Math.max(sourceCol, targetCol);
       var outerHW = Math.max(outerShelf.width || 0, 1) / 2;
       var maxOuterVfe = outerC.verticalFullExtent;
+
       var minInnerTopEdge = Infinity;
       var forcedPrevious = forcedPreviousShelf.get(outerShelf);
       if (forcedPrevious) {
@@ -5009,6 +5011,7 @@ export function addCircularPathData(
       }
 
       if (maxOuterVfe < outerC.verticalFullExtent - 1e-6) {
+        raised.set(outerShelf, outerC.verticalFullExtent - maxOuterVfe);
         setFinalVfe(outerShelf, maxOuterVfe);
       }
 
@@ -5021,6 +5024,41 @@ export function addCircularPathData(
         ) {
           minInnerTopEdgeByColumn[updateCol] = finalTopEdge;
         }
+      }
+    }
+
+    // A height-sorted bundle may interleave returns from distant columns.
+    // Release only the lift shared by an entire connected horizontal span.
+    // Translating the span as a unit preserves nested turns and shelf gaps.
+    if (!compactFinalBacklinks || !forcedPreviousShelf.size) return;
+    var moving = [], fixed = [];
+    for (const link of finalTopShelves) {
+      const c = link.circularPathData;
+      const range = horizontalRange(c);
+      if (!range) return;
+      const half = Math.max(link.width || 0, 1) / 2;
+      const span = { link, half, left: range.x0 - half, right: range.x1 + half,
+        y: c.verticalFullExtent, lift: raised.get(link) || 0 };
+      (span.lift ? moving : fixed).push(span);
+    }
+    moving.sort((a, b) => a.left - b.left);
+    for (let start = 0; start < moving.length;) {
+      let right = moving[start].right;
+      let lift = Infinity;
+      let end = start;
+      while (end < moving.length && moving[end].left <= right + gap) {
+        const span = moving[end++];
+        right = Math.max(right, span.right);
+        lift = Math.min(lift, span.lift);
+        for (const obstacle of fixed) {
+          if (obstacle.y <= span.y || obstacle.right + gap <= span.left ||
+              span.right + gap <= obstacle.left) continue;
+          lift = Math.min(lift, obstacle.y - span.y - obstacle.half - span.half - gap);
+        }
+      }
+      for (; start < end; start++) {
+        const span = moving[start];
+        if (lift > 1e-6) setFinalVfe(span.link, span.y + lift);
       }
     }
   })();
@@ -7044,6 +7082,7 @@ export function addCircularPathData(
     }
   });
 
+  if (compactFinalBacklinks) fitShortTopShelves(graph, createCircularPathString);
   if (compactFinalBacklinks && !compactSourceTurns) {
     compactRightTurnGaps(graph, circularLinkGap || 0, createCircularPathString);
     compactCircularCorridorGaps(graph, circularLinkGap || 0, createCircularPathString);
@@ -8043,8 +8082,11 @@ function circularLinksActuallyCross(link1, link2) {
   return false;
 }
 
-// create a d path using the addCircularPathData
-// create a d path using the addCircularPathData
+export function compactRenderedShelves(graph, gap, orderedSources) {
+  if (!orderedSources) lowerNestedRuns(graph, gap, createCircularPathString);
+  compactRenderedLoops(graph, gap, createCircularPathString, !orderedSources);
+}
+
 function createCircularPathString(link) {
   var pathString = "";
   var local = link.circularPathData;
@@ -8102,6 +8144,10 @@ function createCircularPathString(link) {
     var sourceFull = mirrored ? mirroredFull : c.rightFullExtent;
     var sourceCorner = mirrored ? (c.mirroredSourceShelfRadius || mirrored) : c.rightLargeArcRadius;
     var sourceShelf = mirrored ? sourceFull-sourceCorner : (c.rightShelfInnerExtent || c.rightInnerExtent);
+    const step = c.shelfTransition;
+    const transition = step
+      ? `L${step.end} ${c.verticalFullExtent} C${step.mid} ${c.verticalFullExtent} ${step.mid} ${step.y} ${step.start} ${step.y} `
+      : "";
     pathString =
       // start at the left of the source node
       "M" +
@@ -8145,10 +8191,11 @@ function createCircularPathString(link) {
       link.circularPathData.verticalFullExtent +
       " " + // End of arc X
       // line right to buffer point
+      transition +
       "L" +
       (link.circularPathData.leftShelfInnerExtent || link.circularPathData.leftInnerExtent) +
       " " +
-      link.circularPathData.verticalFullExtent +
+      (step ? step.y : c.verticalFullExtent) +
       " " +
       // Arc around: Centre of arc X and  //Centre of arc Y
       "A" +

@@ -92,32 +92,69 @@ function outline(pieces) {
   };
 }
 
+// Curves are sampled in path order. Consecutive samples form compact
+// boxes, so most pairs of blocks can be ruled out without comparing
+// individual segments. Index only finished outlines, after all pushes.
+const blockSize = 8;
+function blocks(parts) {
+  if (parts.blocks) return parts.blocks;
+  const result = [];
+  for (let start = 0; start < parts.length; start += blockSize) {
+    const end = Math.min(start + blockSize, parts.length);
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = start; i < end; i++) {
+      const p = parts[i];
+      left = Math.min(left, p.left);
+      top = Math.min(top, p.top);
+      right = Math.max(right, p.right);
+      bottom = Math.max(bottom, p.bottom);
+    }
+    result.push({start, end, left, top, right, bottom});
+  }
+  parts.blocks = result;
+  return result;
+}
+
+function apart(a, b, margin) {
+  return a.left - b.right > margin || b.left - a.right > margin ||
+    a.top - b.bottom > margin || b.top - a.bottom > margin;
+}
+
 function closest(a, b, limit, rectangles = false) {
   let nearest = limit;
-  for (const x of a) for (const y of b) {
-    const lowerBound = clearance(x, y);
-    if (lowerBound >= nearest) continue;
-    if (rectangles) {
-      nearest = lowerBound;
-    } else {
-      if (lowerBound === 0 &&
-          turnSide(x, y.x0, y.y0) * turnSide(x, y.x1, y.y1) <= 0 &&
-          turnSide(y, x.x0, x.y0) * turnSide(y, x.x1, x.y1) <= 0) return 0;
-      nearest = Math.min(nearest, pointDistance(x.x0, x.y0, y), pointDistance(x.x1, x.y1, y),
-        pointDistance(y.x0, y.y0, x), pointDistance(y.x1, y.y1, x));
+  const right = blocks(b);
+  for (const first of blocks(a)) for (const second of right) {
+    if (apart(first, second, nearest)) continue;
+    for (let i = first.start; i < first.end; i++) for (let j = second.start; j < second.end; j++) {
+      const x = a[i], y = b[j];
+      if (apart(x, y, nearest)) continue;
+      const lowerBound = clearance(x, y);
+      if (lowerBound >= nearest) continue;
+      if (rectangles) {
+        nearest = lowerBound;
+      } else {
+        if (lowerBound === 0 &&
+            turnSide(x, y.x0, y.y0) * turnSide(x, y.x1, y.y1) <= 0 &&
+            turnSide(y, x.x0, x.y0) * turnSide(y, x.x1, x.y1) <= 0) return 0;
+        nearest = Math.min(nearest, pointDistance(x.x0, x.y0, y), pointDistance(x.x1, x.y1, y),
+          pointDistance(y.x0, y.y0, x), pointDistance(y.x1, y.y1, x));
+      }
+      if (nearest === 0) return 0;
     }
-    if (nearest === 0) return 0;
   }
   return nearest;
 }
 
 function parallelOverlap(a, b, margin) {
   let overlap = 0;
-  for (const x of a) for (const y of b) {
-    if (x.vertical && y.vertical && Math.abs(x.left - y.left) < margin - tolerance)
-      overlap = Math.max(overlap, Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top));
-    if (x.horizontal && y.horizontal && Math.abs(x.top - y.top) < margin - tolerance)
-      overlap = Math.max(overlap, Math.min(x.right, y.right) - Math.max(x.left, y.left));
+  for (const x of a) {
+    if (!x.vertical && !x.horizontal) continue;
+    for (const y of b) {
+      if (x.vertical && y.vertical && Math.abs(x.left - y.left) < margin - tolerance)
+        overlap = Math.max(overlap, Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top));
+      if (x.horizontal && y.horizontal && Math.abs(x.top - y.top) < margin - tolerance)
+        overlap = Math.max(overlap, Math.min(x.right, y.right) - Math.max(x.left, y.left));
+    }
   }
   return overlap;
 }
@@ -206,10 +243,15 @@ export function compactRightTurnGaps(graph, gap, drawCircular) {
 
 function crossingCount(first, second) {
   let count = 0;
-  for (const a of first) for (const b of second) {
-    if (clearance(a, b) > 0) continue;
-    if (turnSide(a, b.x0, b.y0) * turnSide(a, b.x1, b.y1) < -1e-8 &&
-        turnSide(b, a.x0, a.y0) * turnSide(b, a.x1, a.y1) < -1e-8) count++;
+  const right = blocks(second);
+  for (const x of blocks(first)) for (const y of right) {
+    if (apart(x, y, 0)) continue;
+    for (let i = x.start; i < x.end; i++) for (let j = y.start; j < y.end; j++) {
+      const a = first[i], b = second[j];
+      if (apart(a, b, 0)) continue;
+      if (turnSide(a, b.x0, b.y0) * turnSide(a, b.x1, b.y1) < -1e-8 &&
+          turnSide(b, a.x0, a.y0) * turnSide(b, a.x1, a.y1) < -1e-8) count++;
+    }
   }
   return count;
 }
@@ -243,6 +285,7 @@ export function circularMoveGuard(graph) {
       for (const node of graph.nodes) {
         if (node.virtual || node === link.source || node === link.target) continue;
         const area = [segment(node.x0, node.y0, node.x1, node.y1)];
+        if (apart(bounds, area[0], halfWidth(link))) continue;
         if (closest(candidate, area, halfWidth(link), true) + accuracy <
             closest(previous, area, halfWidth(link), true)) return false;
       }

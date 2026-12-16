@@ -153,21 +153,42 @@ export function ascendingBreadth(a, b) {
 
 
 
+// Build fresh buckets per sort pass. Keep graph order for ties and
+// preserve the original loose comparison for mixed/coercible IDs.
+function linksByEndpoint(graph, endpoint, id) {
+  const scan = node => graph.links.filter(l => getNodeID(l[endpoint], id) == getNodeID(node, id));
+  const groups = new Map();
+  let type;
+  for (const link of graph.links) {
+    const key = getNodeID(link[endpoint], id);
+    if (!type) type = typeof key;
+    if (typeof key !== type || (type !== 'string' && type !== 'number')) return scan;
+    if (Number.isNaN(key)) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(link);
+  }
+  return node => {
+    const key = getNodeID(node, id);
+    if (typeof key !== type) return scan(node);
+    // Sorting is destructive. Duplicate IDs must see the same input order.
+    return groups.get(key)?.slice() ?? [];
+  };
+}
+
   // sort and set the links' y0 for each node
 export function sortSourceLinks(inputGraph, id, typeOrder, typeAccessor) {
 
   let graph = inputGraph;
   const circularPortGap = arguments.length > 4 && Number.isFinite(arguments[4]) ? Math.max(0, arguments[4]) : 0;
 
+  const linksFor = linksByEndpoint(graph, 'source', id);
   graph.nodes.forEach(function(node) {
     // move any nodes up which are off the bottom
     if (node.y + (node.y1 - node.y0) > graph.y1) {
       node.y = node.y - (node.y + (node.y1 - node.y0) - graph.y1);
     }
 
-    var nodesSourceLinks = graph.links.filter(function(l) {
-      return getNodeID(l.source, id) == getNodeID(node, id);
-    });
+    var nodesSourceLinks = linksFor(node);
 
     var nodeSourceLinksLength = nodesSourceLinks.length;
 
@@ -376,10 +397,9 @@ export function sortTargetLinks(inputGraph, id, typeOrder, typeAccessor) {
   let graph = inputGraph;
   const circularPortGap = arguments.length > 4 && Number.isFinite(arguments[4]) ? Math.max(0, arguments[4]) : 0;
 
+  const linksFor = linksByEndpoint(graph, 'target', id);
   graph.nodes.forEach(function(node) {
-    var nodesTargetLinks = graph.links.filter(function(l) {
-      return getNodeID(l.target, id) == getNodeID(node, id);
-    });
+    var nodesTargetLinks = linksFor(node);
 
     var nodesTargetLinksLength = nodesTargetLinks.length;
 
