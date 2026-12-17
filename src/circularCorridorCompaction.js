@@ -70,7 +70,7 @@ function change(link, amount, axis, draw, resize = false) {
   return before && after ? {link, c, path, before, after} : null;
 }
 
-function compress(links, gap, axis, canMove, draw, sameTargetOnly = false) {
+function compress(links, gap, axis, canMove, draw, sameTargetOnly = false, oppositeOnly = false) {
   const shelf = axis === 'shelf';
   const coordinate = link => link.circularPathData[shelf ? 'verticalFullExtent' : axis + 'FullExtent'];
   // Moving an already packed run as one block keeps its internal gaps.
@@ -92,12 +92,13 @@ function compress(links, gap, axis, canMove, draw, sameTargetOnly = false) {
     }
     let changed = false;
     for (const {a,b,space} of adjacent.sort((a,b) => b.space - a.space)) {
+      if (oppositeOnly && (side(a) === side(b) || a.source === b.source)) continue;
       if (sameTargetOnly && a.target !== b.target) continue;
       const distance = coordinate(b) - coordinate(a) - half(a) - half(b) - gap;
       if (distance < 0.9 || groups.get(a) === groups.get(b)) continue;
       const inward = [groups.get(a), distance], outward = [groups.get(b), -distance];
-      const variants = shelf ? [outward, inward] : [inward, outward];
-      const trials = shelf ? variants : [1, 0.875, 0.75, 0.5, 0.25]
+      const variants = oppositeOnly ? [outward] : shelf ? [outward, inward] : [inward, outward];
+      const trials = shelf || oppositeOnly ? variants : [1, 0.875, 0.75, 0.5, 0.25]
         .flatMap(factor => variants.map(([group, shift]) => [group, shift * factor]));
       for (const [group, sign] of trials) {
         if (Math.abs(sign) < 0.75) continue;
@@ -681,6 +682,19 @@ function separateStackedReturns(graph, gap, draw) {
       if (move) Object.assign(link,{circularPathData:move.c,path:move.path});
     }
   }
+  nestLoopDepartures(graph, local, links, gap, draw);
+  // Opposite bands can still share a vertical corridor. Fit a packed
+  // departure run against the rising leg from the lower node.
+  const columns = new Map();
+  for (const link of links.filter(regular)) {
+    if (!columns.has(link.source.column)) columns.set(link.source.column, []);
+    columns.get(link.source.column).push(link);
+  }
+  const canMove = circularMoveGuard(graph);
+  for (const group of columns.values()) {
+    if (group.some(l => side(l)<0) && group.some(l => side(l)>0))
+      compress(group, gap, 'right', canMove, draw, false, true);
+  }
 }
 
 // At a shared node the arrival can step up from a distant shelf. Use its
@@ -1258,5 +1272,56 @@ function separateLoopArrivals(inner, links, gap, draw) {
       Object.assign(link,{circularPathData:move.c,path:move.path});
       edge = move.c.leftFullExtent-half(link)-gap;
     }
+  }
+}
+
+// A descending lane pushed past a longer return now crosses it twice.
+// Fit it around the source loop and move the packed departures together.
+function nestLoopDepartures(graph, local, links, gap, draw) {
+  const canMove = circularMoveGuard(graph);
+  for (const link of local) {
+    if (side(link) < 0 || link.source.y1 >= link.target.y0) continue;
+    const a = link.circularPathData;
+    const loop = links.find(l => l.source === link.source && l.target === l.source &&
+      side(l) > 0 && ordinaryTurns(l));
+    if (!loop) continue;
+    const b = loop.circularPathData;
+    const x = b.rightFullExtent + half(loop) + half(link) + gap;
+    const tangent = b.rightDepartureInnerExtent ?? b.rightInnerExtent;
+    if (x >= a.rightFullExtent || tangent < a.sourceX ||
+        a.verticalFullExtent-a.sourceY < 2*(x-tangent)) continue;
+    const bundle = links.filter(l => regular(l) && side(l)>0 &&
+      l.source.column === link.source.column && l.target.column < link.target.column &&
+      l.circularPathData.verticalFullExtent > a.verticalFullExtent &&
+      intervalsOverlap(span(link,'right'),span(l,'right')) > 0)
+      .sort((u,v)=>u.circularPathData.rightFullExtent-v.circularPathData.rightFullExtent);
+    const outer = bundle.find(l => l.source === link.source && l.circularPathData.sourceY < a.sourceY &&
+      l.circularPathData.rightFullExtent < a.rightFullExtent);
+    if (!outer) continue;
+    const first = bundle[0];
+    const shift = x+half(link)+half(first)+gap-first.circularPathData.rightFullExtent;
+    if (shift <= epsilon) continue;
+    function turn(l, axis, c) {
+      const r = axis-tangent;
+      c.rightFullExtent = axis;
+      c.rightDepartureInnerExtent = tangent;
+      c.rightSmallArcRadius = c.rightSourceLargeArcRadius = r;
+      if (l === link) {
+        c.rightInnerExtent = c.rightShelfInnerExtent = tangent;
+        c.rightLargeArcRadius = r;
+        c.verticalRightInnerExtent = c.verticalFullExtent-r;
+      }
+      if (r <= half(l) || c.sourceY+r > c.verticalRightInnerExtent) return null;
+      const path = draw({...l,circularPathData:c});
+      return {link:l,c,path,before:l.path,after:path};
+    }
+    const moves = [turn(link,x,{...a})];
+    for (const l of bundle) {
+      const move = change(l,shift,'right',draw);
+      moves.push(move && l === outer ? turn(l,move.c.rightFullExtent,move.c) : move);
+      if (l === outer) break;
+    }
+    if (moves.every(Boolean) && canMove(moves))
+      for (const {link,c,path} of moves) Object.assign(link,{circularPathData:c,path});
   }
 }

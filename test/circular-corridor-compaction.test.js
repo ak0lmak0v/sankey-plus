@@ -783,3 +783,39 @@ for (const gap of [1,3]) {
     assert.equal(up.path,renderPath(up));
   });
 }
+
+test('short descending return stays between the source loop and a longer departure', async () => {
+  const {bridgeReciprocalReturns} = await helper;
+  const upper = {column:2,y0:20,y1:60}, lower = {column:2,y0:125,y1:145};
+  const loop = returnLink({side:'bottom',sx:110,tx:90,sy:58,ty:58,right:125,left:75,shelf:79,radius:10});
+  const short = returnLink({side:'bottom',sx:110,tx:90,sy:53,ty:140,right:138,left:75,shelf:165,radius:10});
+  const long = returnLink({side:'bottom',sx:110,tx:35,sy:48,ty:100,right:133,left:20,shelf:220,radius:10});
+  loop.source = loop.target = short.source = long.source = upper;
+  short.target = lower;
+  const links = [short,loop,long];
+  for (const l of links) l.path = renderPath(l);
+  bridgeReciprocalReturns({nodes:[],links},1,5,renderPath);
+  const [a,b,c] = [loop,short,long].map(l=>l.circularPathData);
+  assert.equal(b.rightFullExtent-a.rightFullExtent,5);
+  assert.equal(c.rightFullExtent-b.rightFullExtent,5);
+  assert.equal(a.sourceY+a.rightSmallArcRadius,b.sourceY+b.rightSmallArcRadius);
+  assert.equal(b.sourceY+b.rightSmallArcRadius,c.sourceY+c.rightSmallArcRadius);
+  assert.ok(b.verticalFullExtent > lower.y1);
+  for (const l of links) assert.equal(l.path,renderPath(l));
+});
+
+test('opposite shelf directions share the same right corridor without splitting a packed run', async () => {
+  const {bridgeReciprocalReturns} = await helper;
+  const rising = returnLink({sx:220,sy:200,tx:60,ty:140,right:235,left:40,shelf:20});
+  const down = returnLink({side:'bottom',sx:220,sy:80,tx:100,ty:100,right:250,left:80,shelf:260});
+  const outer = returnLink({side:'bottom',sx:220,sy:75,tx:60,ty:155,right:255,left:40,shelf:265,radius:15});
+  outer.source = down.source;
+  outer.target = rising.target;
+  const links = [outer,rising,down];
+  for (const l of links) l.path = renderPath(l);
+  bridgeReciprocalReturns({nodes:[],links},1,5,renderPath);
+  const x = l => l.circularPathData.rightFullExtent;
+  assert.equal(x(down)-x(rising),5);
+  assert.equal(x(outer)-x(down),5);
+  for (const l of links) assert.equal(l.path,renderPath(l));
+});
