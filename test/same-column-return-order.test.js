@@ -31,3 +31,43 @@ for(const width of [900,1800])test('same-column return bundles retain full-path 
   assert.ok(actual+.1>=required,`Local returns overlap: ${a.source.name}→${a.target.name} / ${b.source.name}→${b.target.name}; clearance=${actual-required}`);
  }
 });
+
+const {parsePath} = require('./helpers/circular-path-geometry.cjs');
+
+// Three stacked nodes, each with a loop and two reciprocal neighbours.
+// The middle-to-upper return used to turn twice in the gap between them.
+for (const circularSourceOrdering of [false, true]) {
+  test(`ascending returns wrap above the target without side hints (ordered=${circularSourceOrdering})`, () => {
+    const nodes = ['in','a','b','c','out'].map((name,i) => ({
+      name, horizontalSort:i===0 ? 0 : i===4 ? 2 : 1, verticalSort:i
+    }));
+    const links = [
+      ['in','a',9], ['a','b',17], ['b','a',12], ['b','c',6], ['c','b',7],
+      ['c','out',9], ['b','out',17], ['a','out',19], ['a','a',19],
+      ['b','b',16], ['c','c',14], ['c','a',7], ['a','c',8]
+    ].map(([source,target,value]) => ({source,target,value}));
+    const chart = new SankeyChart({
+      id:n=>n.name, width:900, height:600, scale:0.3,
+      nodes:{data:nodes, horizontalSort:true, verticalSort:true, circularSourceOrdering},
+      links:{data:links, circularGap:1, baseRadius:5}
+    });
+    chart.process();
+    const ascending = chart.graph.links.filter(l => l.circular && !l.isVirtual &&
+      l.source.column === l.target.column && l.source.y0 > l.target.y1);
+    assert.equal(ascending.length,3);
+    for (const link of ascending) {
+      assert.equal(link._forceCircularLinkType,undefined);
+      assert.equal(link.circularLinkType,'top');
+      const path = parsePath(link.path);
+      const shelves = path.filter(({cmd,nums:[x,y]},i) => cmd === 'L' &&
+        Math.abs(path[i-1].nums.at(-1)-y)<1e-6 &&
+        Math.min(x,path[i-1].nums.at(-2)) <= link.target.x0 &&
+        Math.max(x,path[i-1].nums.at(-2)) >= link.source.x1);
+      assert.ok(shelves.length);
+      for (const {nums:[,y]} of shelves) {
+        assert.ok(y+link.width/2 <= link.target.y0,
+          `${link.source.name} → ${link.target.name} misses the upper corridor at ${y}`);
+      }
+    }
+  });
+}

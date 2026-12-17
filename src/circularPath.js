@@ -1,4 +1,4 @@
-import { compactCircularCorridorGaps, compactRenderedLoops, fitShortTopShelves, lowerNestedRuns } from "./circularCorridorCompaction.js";
+import { bridgeReciprocalReturns, compactCircularCorridorGaps, compactRenderedLoops, fitShortTopShelves, lowerNestedRuns } from "./circularCorridorCompaction.js";
 import { compactRightTurnGaps } from "./rightTurnCompaction.js";
 import { separateCircularLegs } from "./circularLegClearance.js";
 import {preserveReturnBundleGroups, compactTopReturnShelves, groupTopSourceLegs, roundPinchedTopArrivals, clearForeignSourceSelfLoops} from "./returnBundleGroups.js";
@@ -8082,9 +8082,10 @@ function circularLinksActuallyCross(link1, link2) {
   return false;
 }
 
-export function compactRenderedShelves(graph, gap, orderedSources) {
+export function compactRenderedShelves(graph, gap, orderedSources, baseRadius) {
   if (!orderedSources) lowerNestedRuns(graph, gap, createCircularPathString);
   compactRenderedLoops(graph, gap, createCircularPathString, !orderedSources);
+  bridgeReciprocalReturns(graph, gap, baseRadius, createCircularPathString, orderedSources);
 }
 
 function createCircularPathString(link) {
@@ -8102,16 +8103,20 @@ function createCircularPathString(link) {
   }
 
   if (local.localPortBridgeRadius) {
-    var radius=local.localPortBridgeRadius;
+    const r = local.localPortBridgeRadius;
+    const sign = local.targetY > local.sourceY ? 1 : -1;
+    const bend = sign > 0 ? 1 : 0;
+    const left = local.leftLargeArcRadius ?? r;
+    const arc = (sweep, radius = r, height = radius) => " A"+radius+" "+height+" 0 0 "+sweep+" ";
     return "M"+local.sourceX+" "+local.sourceY+
       " L"+local.rightInnerExtent+" "+local.sourceY+
-      " A"+radius+" "+radius+" 0 0 1 "+local.rightFullExtent+" "+(local.sourceY+radius)+
-      " L"+local.rightFullExtent+" "+(local.verticalFullExtent-radius)+
-      " A"+radius+" "+radius+" 0 0 1 "+local.rightInnerExtent+" "+local.verticalFullExtent+
+      arc(bend)+local.rightFullExtent+" "+(local.sourceY+sign*r)+
+      " L"+local.rightFullExtent+" "+local.verticalRightInnerExtent+
+      arc(bend)+local.rightInnerExtent+" "+local.verticalFullExtent+
       " L"+local.leftInnerExtent+" "+local.verticalFullExtent+
-      " A"+radius+" "+radius+" 0 0 0 "+local.leftFullExtent+" "+(local.verticalFullExtent+radius)+
-      " L"+local.leftFullExtent+" "+(local.targetY-radius)+
-      " A"+radius+" "+radius+" 0 0 0 "+local.leftInnerExtent+" "+local.targetY+
+      arc(1-bend,left,local.leftShelfVerticalRadius)+local.leftFullExtent+" "+local.verticalLeftInnerExtent+
+      " L"+local.leftFullExtent+" "+(local.targetY-sign*left)+
+      arc(1-bend,left)+local.leftInnerExtent+" "+local.targetY+
       " L"+local.targetX+" "+local.targetY;
   }
 

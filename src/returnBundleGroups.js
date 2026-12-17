@@ -2,17 +2,22 @@
 // A shared source column can return to several target columns. Compacting those
 // columns independently must not turn their bundles into alternating shelves.
 export function preserveReturnBundleGroups(graph, gap, baseRadius = 5) {
-  const bySource = new Map();
+  const bySource = new Map(), localBySource = new Map();
   for (const link of graph.links) {
     if (!link.circular || link.isVirtual || link.circularLinkType !== 'bottom' ||
-        !link.circularPathData || link.source.column <= link.target.column) continue;
+        !link.circularPathData || link.source.column < link.target.column) continue;
+    if (link.source.column === link.target.column) {
+      if (!localBySource.has(link.source.column)) localBySource.set(link.source.column, []);
+      localBySource.get(link.source.column).push(link);
+      continue;
+    }
     if (!bySource.has(link.source.column)) bySource.set(link.source.column, new Map());
     const targets = bySource.get(link.source.column);
     if (!targets.has(link.target)) targets.set(link.target, []);
     targets.get(link.target).push(link);
   }
   const half = link => Math.max(link.width || 0, 1) / 2;
-  for (const targets of bySource.values()) {
+  for (const [column, targets] of bySource) {
     const bundles = Array.from(targets.values());
     const members = bundles.flat();
     // A corridor with only one target still needs its obsolete source slots
@@ -45,6 +50,9 @@ export function preserveReturnBundleGroups(graph, gap, baseRadius = 5) {
     const sharedX = members.every(link => Math.abs(link.circularPathData.sourceX -
       members[0].circularPathData.sourceX) < 1e-6 &&
       !link.circularPathData.sourcePortWrap && !link.circularPathData.mirroredSourceRadius);
+    // Reordering different targets can move a whole family through an
+    // enclosed local turn. Single-family gap cleanup keeps its own ordering.
+    const localTurns = singleFamily ? [] : (localBySource.get(column) || []);
     let outerEdge = -Infinity, rightEdge = -Infinity, rightPrevious;
     for (const bundle of bundles) {
       bundle.sort((a, b) => a.circularPathData.verticalFullExtent - b.circularPathData.verticalFullExtent);
@@ -73,8 +81,14 @@ export function preserveReturnBundleGroups(graph, gap, baseRadius = 5) {
           // corner inside the preceding bundle's large quarter-circle.
           const radius = rightPrevious ? rightPrevious.circularPathData.rightLargeArcRadius +
             half(rightPrevious) + h + gap : baseRadius + h;
-          const axis = Math.max(c.sourceX + (c.rightNodeBuffer || 0) + radius,
+          let axis = Math.max(c.sourceX + (c.rightNodeBuffer || 0) + radius,
             previous ? previous.circularPathData.rightFullExtent + clearance : rightEdge + gap + h);
+          for (const local of localTurns) {
+            const inner = local.circularPathData;
+            if (inner.sourceY >= c.sourceY && inner.verticalFullExtent < oldShelf &&
+                inner.rightFullExtent < c.rightFullExtent)
+              axis = Math.max(axis, inner.rightFullExtent + half(local) + gap + h);
+          }
           const small = Math.min(radius, Math.max(baseRadius + h, c.rightSmallArcRadius));
           const departure = axis - small, shelfEnd = axis - radius;
           let shelf = Math.max(c.sourceY + small + radius + gap,

@@ -302,3 +302,36 @@ export function circularChangedSection(path, axis) {
   const point = commands[start].trim().split(/[ ,]+/).slice(-2).join(' ');
   return 'M' + point + ' ' + commands.slice(start + 1, axis === 'shelf' ? 8 : 10).join('');
 }
+
+// A bridge changes which through-routes it crosses. Compare full paths,
+// keeping the two directions separate so extra return crossings cannot be
+// masked by removing crossings with forward links.
+export function improvesBridge(graph, link, reverse, path, cache = new Map()) {
+  const before = segments(link.path, 32), after = segments(path, 32);
+  if (!before || !after) return false;
+  const bounds = outline(after).bounds, previous = outline(before).bounds;
+  for (const node of graph.nodes) {
+    if (node.virtual || node === link.source || node === link.target) continue;
+    const box = segment(node.x0, node.y0, node.x1, node.y1);
+    if (!apart(bounds, box, halfWidth(link)) &&
+        closest(after, [box], halfWidth(link), true) + tolerance < halfWidth(link)) return false;
+  }
+  let returns = 0, forward = 0;
+  for (const other of graph.links) {
+    if (other === link || other.isVirtual || !other.path) continue;
+    if (!cache.has(other)) cache.set(other, segments(other.path, 32));
+    const parts = cache.get(other);
+    if (!parts) return false;
+    const margin = halfWidth(link) + halfWidth(other);
+    const obstacle = outline(parts).bounds;
+    if (other !== reverse && apart(bounds, obstacle, margin) && apart(previous, obstacle, margin)) continue;
+    const old = crossingCount(before, parts), next = crossingCount(after, parts);
+    if (other === reverse && (!old || next)) return false;
+    if (other.source === other.target && next > old) return false;
+    if (parallelOverlap(after, parts, margin) > tolerance) return false;
+    if (!next && closest(after, parts, margin) + tolerance < closest(before, parts, margin)) return false;
+    if (other.circular) returns += next - old;
+    else forward += next - old;
+  }
+  return returns < 0 && returns + forward < 0;
+}

@@ -1273,6 +1273,48 @@ function selectCircularLinkTypes(
   return graph;
 }
 
+// A stack of mutually connected nodes with self-loops can share a top
+// envelope. Keep mixed external bundles under the regular cost model.
+function routeStackedReturns(graph, column) {
+  if (!column) return;
+  const stacks = new Map();
+  for (const n of graph.nodes) {
+    if (!Number.isFinite(n.verticalSort) || column(n) == null ||
+        !n.sourceLinks.some(l => l.circular && l.target === n)) continue;
+    if (!stacks.has(column(n))) stacks.set(column(n), []);
+    stacks.get(column(n)).push(n);
+  }
+  for (const stack of stacks.values()) {
+    if (stack.length < 3) continue;
+    const members = new Set(stack);
+    const local = [];
+    const exits = new Set();
+    if (stack.some(n => {
+      if (n.targetLinks.some(l => l.circular && column(l.source) !== column(n))) return true;
+      const targets = new Set();
+      for (const l of n.sourceLinks) {
+        if (!l.circular) continue;
+        if (column(l.target) !== column(n)) exits.add(l.target);
+        if (!members.has(l.target)) continue;
+        if (l._forceCircularLinkType) return true;
+        targets.add(l.target);
+        local.push(l);
+      }
+      return targets.size !== stack.length;
+    }) || exits.size > 1) continue;
+    stack.sort((a,b) => b.verticalSort-a.verticalSort);
+    if (stack.some((n,i) => i && n.verticalSort === stack[i-1].verticalSort)) continue;
+    const first = stack[0], last = stack[stack.length-1];
+    for (const l of local) {
+      // The boundary loops and ascending returns turn together. Keep
+      // the interior departure to the lowest node on the opposite side.
+      if (l.source === first || l.source === last || l.source.verticalSort < l.target.verticalSort)
+        l.circularLinkType = 'top';
+      else if (l.target === last) l.circularLinkType = 'bottom';
+    }
+  }
+}
+
 // Synchronize bidirectional circular links to prevent overlap
 // Must be called AFTER selectCircularLinkTypes
 function synchronizeBidirectionalLinks(inputGraph, id) {
@@ -2565,6 +2607,7 @@ class SankeyChart {
       this.config.links.costBasedCircularRouting
     );
     this.graph = synchronizeBidirectionalLinks(this.graph, this.config.id);
+    if (this.config.nodes.verticalSort) routeStackedReturns(this.graph, sortNodes);
     _captureBacklinkStage("after/selectCircularLinkTypes#1");
 
     this.graph = computeNodeValues(this.graph);
@@ -2644,6 +2687,7 @@ class SankeyChart {
     );
     // Synchronize bidirectional circular links to prevent overlap
     this.graph = synchronizeBidirectionalLinks(this.graph, this.config.id);
+    if (this.config.nodes.verticalSort) routeStackedReturns(this.graph, sortNodes);
     _captureBacklinkStage("after/selectCircularLinkTypes#2");
     // Update node circularLinkType based on predominant link types
     this.graph = computeNodeValues(this.graph);
@@ -3186,7 +3230,7 @@ class SankeyChart {
 
     // Evaluate clearance against the final routed paths, not their temporary segments.
     compactRenderedShelves(this.graph, this.config.links.circularGap || 0,
-      this.config.nodes.circularSourceOrdering);
+      this.config.nodes.circularSourceOrdering, this.config.links.baseRadius);
   }
 
   draw(id) {

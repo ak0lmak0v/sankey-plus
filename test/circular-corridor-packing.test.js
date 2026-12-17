@@ -134,3 +134,24 @@ test('a lone lower departure yields to a compact upper family', async () => {
   assert.equal(second.circularPathData.rightFullExtent - first.circularPathData.rightFullExtent, 7);
   assert.ok(lower.circularPathData.rightFullExtent >= second.circularPathData.rightFullExtent + 7);
 });
+
+test('repacking bottom families keeps enclosing legs outside local returns', async () => {
+  const {preserveReturnBundleGroups} = await moduleFrom('returnBundleGroups.js');
+  const source = {column: 3}, sibling = {column: 3}, near = {column: 2}, far = {column: 1};
+  const route = (target, x, y, shelf) => ({
+    source, target, circular: true, circularLinkType: 'bottom', width: 4,
+    circularPathData: {
+      sourceX: 200, sourceY: y, targetY: 40, rightNodeBuffer: 5,
+      rightFullExtent: x, rightInnerExtent: x - 7, leftFullExtent: 30,
+      leftInnerExtent: 37, leftLargeArcRadius: 7, leftSmallArcRadius: 7,
+      rightLargeArcRadius: 7, rightSmallArcRadius: 7, verticalFullExtent: shelf,
+      verticalRightInnerExtent: shelf - 7, verticalLeftInnerExtent: shelf - 7
+    }
+  });
+  const local = route(sibling, 220, 60, 90);
+  const links = [route(far, 225, 30, 120), route(near, 230, 35, 100), route(far, 235, 25, 125)];
+  preserveReturnBundleGroups({links: [local, ...links]}, 1);
+  const axes = links.map(l => l.circularPathData.rightFullExtent).sort((a,b) => a-b);
+  assert.deepEqual(axes, [225, 230, 235]);
+  assert.equal(links[1].circularPathData.rightFullExtent, axes[0]);
+});
