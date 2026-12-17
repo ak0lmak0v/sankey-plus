@@ -162,7 +162,7 @@ function parallelOverlap(a, b, margin) {
 const halfWidth = link => Math.max(1, link.width || 0) / 2;
 const canMove = link => {
   const c = link.circularPathData;
-  return c && !c.sourcePortWrap && !c.mirroredSourceRadius && !c.localPortBridgeRadius &&
+  return c && !c.sourcePortWrap && !c.mirroredSourceRadius &&
     !c.localForwardRadius && !c.localDownwardRadius;
 };
 function leg(link) {

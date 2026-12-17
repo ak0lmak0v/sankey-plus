@@ -11,31 +11,31 @@ import {
 
 test("node label: split on the first double hyphen into two lines", () => {
   assert.deepEqual(
-    _nodeLabelLines("calendar--return_input--clicked"),
-    ["calendar", "return_input--clicked"]
+    _nodeLabelLines("group--child_item--detail"),
+    ["group", "child_item--detail"]
   );
-  assert.deepEqual(_nodeLabelLines("search-ow"), ["search-ow"]);
+  assert.deepEqual(_nodeLabelLines("middle-node"), ["middle-node"]);
 });
 
 test("node-hover: if hovered node is target, show value at source end (neighbor)", () => {
-  const pathStart = { name: "path_start", index: 1, column: 0 };
-  const search = { name: "search ○", index: 2, column: 1 };
+  const entry = { name: "entry", index: 1, column: 0 };
+  const middle = { name: "middle ○", index: 2, column: 1 };
 
-  const link = { source: pathStart, target: search, value: 24 };
+  const link = { source: entry, target: middle, value: 24 };
 
-  assert.equal(_linkLabelText(link, "source", "node", search), "24%");
-  assert.equal(_linkLabelText(link, "target", "node", search), "");
-  assert.equal(_linkLabelText(link, "self", "node", search), "");
+  assert.equal(_linkLabelText(link, "source", "node", middle), "24%");
+  assert.equal(_linkLabelText(link, "target", "node", middle), "");
+  assert.equal(_linkLabelText(link, "self", "node", middle), "");
 });
 
 test("node-hover: if hovered node is source, show value at target end (neighbor)", () => {
-  const search = { name: "search ○", index: 2, column: 1 };
-  const schedule = { name: "schedule ◐", index: 3, column: 2 };
+  const middle = { name: "middle ○", index: 2, column: 1 };
+  const exitNode = { name: "exitNode ◐", index: 3, column: 2 };
 
-  const link = { source: search, target: schedule, value: 15 };
+  const link = { source: middle, target: exitNode, value: 15 };
 
-  assert.equal(_linkLabelText(link, "source", "node", search), "");
-  assert.equal(_linkLabelText(link, "target", "node", search), "15%");
+  assert.equal(_linkLabelText(link, "source", "node", middle), "");
+  assert.equal(_linkLabelText(link, "target", "node", middle), "15%");
 });
 
 test("node-hover: backlinks also follow neighbor-end rule (ignore direction)", () => {
@@ -54,7 +54,7 @@ test("node-hover: backlinks also follow neighbor-end rule (ignore direction)", (
 });
 
 test("node-hover: self-loop label stays inside loop; source/target labels empty", () => {
-  const n = { name: "schedule ○", index: 42, column: 2 };
+  const n = { name: "exitNode ○", index: 42, column: 2 };
   const self = { source: n, target: n, value: 10 };
 
   assert.equal(_linkLabelText(self, "self", "node", n), "10%");
@@ -63,7 +63,7 @@ test("node-hover: self-loop label stays inside loop; source/target labels empty"
 });
 
 test("self-loop hover label: if loop is too narrow and overlaps node title band, place % outside above the loop (top)", () => {
-  const n = { name: "schedule ○", index: 42, column: 2, x0: 90, x1: 110, y0: 80, y1: 100 };
+  const n = { name: "exitNode ○", index: 42, column: 2, x0: 90, x1: 110, y0: 80, y1: 100 };
   const self = {
     source: n,
     target: n,
@@ -87,8 +87,8 @@ test("self-loop hover label: if loop is too narrow and overlaps node title band,
 test("label X anchor: replaced links fall back to stitched x0/x1 when node coords are missing", () => {
   const link = {
     linkType: "replaced",
-    source: { name: "path_start" }, // no x1
-    target: { name: "search ◐" },   // no x0
+    source: { name: "entry" }, // no x1
+    target: { name: "middle ◐" },   // no x0
     x0: 40,
     x1: 120,
   };
@@ -108,3 +108,11 @@ test("label Y anchor: circular target can be placed above or below the stroke", 
 });
 
 
+
+test('outside percentage clears nested upper returns in any input order', () => {
+  const n = {name:'A', x0:90, x1:110, y0:80};
+  const loop = {source:n, target:n, value:10, width:10, circular:true, circularLinkType:'top',
+    circularPathData:{sourceY:100, verticalFullExtent:60, leftFullExtent:96, rightFullExtent:104}};
+  n.targetLinks = [39,45].map(y => ({width:4,circularLinkType:'top',circularPathData:{verticalFullExtent:y}}));
+  assert.equal(_selfLoopLabelAnchorY(loop),27);
+});

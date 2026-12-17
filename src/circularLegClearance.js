@@ -6,7 +6,7 @@ export function separateCircularLegs(graph, gap) {
   const half = link => Math.max(link.width || 0, 1) / 2;
   const simple = link => {
     const c = link.circularPathData;
-    return !c.sourcePortWrap && !c.mirroredSourceRadius && !c.localPortBridgeRadius &&
+    return !c.sourcePortWrap && !c.mirroredSourceRadius &&
       !c.localForwardRadius && !c.localDownwardRadius && !c.leftShelfArcRadius;
   };
   const originalShelf = new Map(links.map(l => [l, l.circularPathData.verticalFullExtent]));

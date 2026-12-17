@@ -6397,60 +6397,6 @@ export function addCircularPathData(
     c.localForwardRadius=r;c.localForwardX=axis;
   });
 
-  // Bridge the space above a lower target. Every connection between two
-  // nodes keeps its conventional right source port and left target port.
-  if (compactFinalBacklinks && compactSourceTurns) {
-    graph.links.forEach(function(link) {
-      if (!link.circular || link.isVirtual || selfLinking(link,id) ||
-          link.source.column!==link.target.column || !link.circularPathData || link.circularPathData.localForwardRadius ||
-          (link.target._mirrorTopSource&&!link.target._insetTopSource) ||
-          !link.target.sourceLinks.some(l=>l.circular&&!l.isVirtual&&
-            l.source.column>l.target.column&&l.circularLinkType==="top")) return;
-      var c=link.circularPathData,gap=circularLinkGap||0,half=(link.width||0)/2;
-      var radius=baseRadius+half;
-      var right=link.source.x1+c.rightNodeBuffer+radius;
-      var shelf=Math.max(link.source.y1+half+gap,c.sourceY+2*radius+gap);
-      graph.links.forEach(function(inner) {
-        var ic=inner.circularPathData;
-        if (inner===link || !inner.circular || inner.isVirtual || !ic ||
-            inner.source!==link.source || !selfLinking(inner,id) || inner.circularLinkType!=="bottom") return;
-        var clearance=half+(inner.width||0)/2+gap;
-        right=Math.max(right,ic.rightFullExtent+clearance);
-        shelf=Math.max(shelf,ic.verticalFullExtent+clearance);
-      });
-      var ceiling=Math.min(link.target.y0-half-gap,c.targetY-2*radius-gap);
-      if (shelf>ceiling+1e-6) return;
-      if (graph.nodes.some(node=>node!==link.source&&node!==link.target&&!node.virtual&&
-          node.column===link.source.column&&node.y0-half-gap<shelf&&node.y1+half+gap>shelf)) return;
-      c.localPortBridgeRadius=radius;
-      c.sourceX=link.source.x1;c.targetX=link.target.x0;
-      c.rightFullExtent=right;c.rightInnerExtent=right-radius;
-      c.leftInnerExtent=c.targetX-c.leftNodeBuffer;c.leftFullExtent=c.leftInnerExtent-radius;
-      c.leftLargeArcRadius=c.leftSmallArcRadius=c.rightLargeArcRadius=c.rightSmallArcRadius=radius;
-      c.verticalFullExtent=shelf;c.verticalRightInnerExtent=shelf-radius;c.verticalLeftInnerExtent=shelf+radius;
-      // Lower upward departures wrap outside this short bridge. Move an
-      // entire source bundle together so existing lane gaps stay intact.
-      var shifts=new Map();
-      graph.links.forEach(function(outer) {
-        var oc=outer.circularPathData;
-        if (outer===link || !outer.circular || outer.isVirtual || !oc ||
-            outer.circularLinkType!=="top" || outer.source.column!==link.source.column ||
-            outer.source.column<=outer.target.column || oc.mirroredSourceRadius || oc.sourceY<=c.sourceY) return;
-        var clearance=half+(outer.width||0)/2+gap;
-        if (Math.min(oc.sourceY,shelf)+clearance<Math.max(oc.verticalFullExtent,c.sourceY)) return;
-        shifts.set(outer.source,Math.max(shifts.get(outer.source)||0,right+clearance-oc.rightFullExtent));
-      });
-      graph.links.forEach(function(peer) {
-        var pc=peer.circularPathData,shift=shifts.get(peer.source);
-        if (shift>0 && peer.circular && !peer.isVirtual && pc && peer.circularLinkType==="top" &&
-            peer.source.column>peer.target.column&&!pc.mirroredSourceRadius) {
-          pc.rightFullExtent+=shift;
-          pc.sourceStubExtended=true;
-        }
-      });
-    });
-  }
-
   // Lane allocation determines the vertical leg, never the corner size.
   // Keep that allocation and bridge the horizontal offset with a straight
   // stub, using one local round radius derived only from the stroke width.
@@ -6726,7 +6672,7 @@ export function addCircularPathData(
     var cornerGroups = new Map();
     graph.links.forEach(function(link) {
       var c = link.circularPathData;
-      if (!link.circular || link.isVirtual || !c || c.localPortBridgeRadius ||
+      if (!link.circular || link.isVirtual || !c ||
           (link.source.column <= link.target.column && !selfLinking(link,id))) return;
       var mirrored = !!c.mirroredSourceRadius;
       var key = link.source.column+"|"+link.circularLinkType+"|"+mirrored;
@@ -6794,7 +6740,7 @@ export function addCircularPathData(
       });
       var turns=graph.links.filter(function(link) {
         return link.circular && !link.isVirtual && link.circularLinkType===band &&
-          link.circularPathData && !link.circularPathData.localDownwardRadius && !link.circularPathData.localPortBridgeRadius && !link.circularPathData.localForwardRadius;
+          link.circularPathData && !link.circularPathData.localDownwardRadius && !link.circularPathData.localForwardRadius;
       }).sort(function(a,b) {
         return b.circularPathData.leftFullExtent-a.circularPathData.leftFullExtent;
       });
@@ -6926,7 +6872,7 @@ export function addCircularPathData(
       source.targetLinks.forEach(function(incoming) {
         var ic=incoming.circularPathData;
         if(!incoming.circular||incoming.isVirtual||!ic||incoming.source===source||
-            incoming.source.column!==source.column||ic.localPortBridgeRadius) return;
+            incoming.source.column!==source.column) return;
         var required=ic.rightFullExtent;
         wraps.forEach(function(w) {required=Math.max(required,w.right+w.half+(incoming.width||0)/2+gap);});
         var delta=required-ic.rightFullExtent;
@@ -6972,7 +6918,7 @@ export function addCircularPathData(
   // column allocation. Reserve only the missing width, moving later columns
   // and their already allocated endpoint geometry together.
   if (compactFinalBacklinks && compactSourceTurns) {
-    var bridgeColumns=new Set(graph.links.filter(l=>l.circularPathData&&(l.circularPathData.localPortBridgeRadius||l.source._staggeredReturnSource||Number.isFinite(l._returnSourceAxis)))
+    var bridgeColumns=new Set(graph.links.filter(l=>l.circularPathData&&(l.source._staggeredReturnSource||Number.isFinite(l._returnSourceAxis)))
       .map(l=>l.source.column));
     function enclosesLaterSource(link,boundary) {
       if (Number.isFinite(link._returnSourceAxis) && graph.links.some(function(other) {
@@ -8085,7 +8031,7 @@ function circularLinksActuallyCross(link1, link2) {
 export function compactRenderedShelves(graph, gap, orderedSources, baseRadius) {
   if (!orderedSources) lowerNestedRuns(graph, gap, createCircularPathString);
   compactRenderedLoops(graph, gap, createCircularPathString, !orderedSources);
-  bridgeReciprocalReturns(graph, gap, baseRadius, createCircularPathString, orderedSources);
+  bridgeReciprocalReturns(graph, gap, baseRadius, createCircularPathString);
 }
 
 function createCircularPathString(link) {
@@ -8099,24 +8045,6 @@ function createCircularPathString(link) {
       " A"+r+" "+r+" 0 0 1 "+x+" "+(local.sourceY+r)+
       " L"+x+" "+(local.targetY-r)+
       " A"+r+" "+r+" 0 0 0 "+(x+r)+" "+local.targetY+
-      " L"+local.targetX+" "+local.targetY;
-  }
-
-  if (local.localPortBridgeRadius) {
-    const r = local.localPortBridgeRadius;
-    const sign = local.targetY > local.sourceY ? 1 : -1;
-    const bend = sign > 0 ? 1 : 0;
-    const left = local.leftLargeArcRadius ?? r;
-    const arc = (sweep, radius = r, height = radius) => " A"+radius+" "+height+" 0 0 "+sweep+" ";
-    return "M"+local.sourceX+" "+local.sourceY+
-      " L"+local.rightInnerExtent+" "+local.sourceY+
-      arc(bend)+local.rightFullExtent+" "+(local.sourceY+sign*r)+
-      " L"+local.rightFullExtent+" "+local.verticalRightInnerExtent+
-      arc(bend)+local.rightInnerExtent+" "+local.verticalFullExtent+
-      " L"+local.leftInnerExtent+" "+local.verticalFullExtent+
-      arc(1-bend,left,local.leftShelfVerticalRadius)+local.leftFullExtent+" "+local.verticalLeftInnerExtent+
-      " L"+local.leftFullExtent+" "+(local.targetY-sign*left)+
-      arc(1-bend,left)+local.leftInnerExtent+" "+local.targetY+
       " L"+local.targetX+" "+local.targetY;
   }
 
@@ -8147,6 +8075,11 @@ function createCircularPathString(link) {
     if (mirrored && typeof mirroredFull !== "number") mirroredFull = sourceX-c.rightNodeBuffer-mirrored;
     var sourceInner = mirrored ? mirroredFull+mirrored : (c.rightDepartureInnerExtent || c.rightInnerExtent);
     var sourceFull = mirrored ? mirroredFull : c.rightFullExtent;
+    const lane = c.rightTransition;
+    const departureX = lane ? lane.x : sourceFull;
+    const shift = lane
+      ? `L${departureX} ${lane.start} C${departureX} ${lane.mid} ${sourceFull} ${lane.mid} ${sourceFull} ${lane.end} `
+      : "";
     var sourceCorner = mirrored ? (c.mirroredSourceShelfRadius || mirrored) : c.rightLargeArcRadius;
     var sourceShelf = mirrored ? sourceFull-sourceCorner : (c.rightShelfInnerExtent || c.rightInnerExtent);
     const step = c.shelfTransition;
@@ -8173,13 +8106,13 @@ function createCircularPathString(link) {
       (mirrored || c.rightSmallArcRadius) +
       (mirrored ? " 0 0 1 " : " 0 0 0 ") +
       // End of arc X //End of arc Y
-      sourceFull +
+      departureX +
       " " +
       (link.circularPathData.sourceY -
         (mirrored || c.rightSmallArcRadius)) +
       " " + // End of arc X
       // line up to buffer point
-      "L" +
+      shift + "L" +
       sourceFull +
       " " +
       (mirrored ? c.verticalFullExtent+sourceCorner : c.verticalRightInnerExtent) +

@@ -362,32 +362,6 @@ test('packed lower turns shrink together around an upward return in the same col
   assert.equal(local.circularPathData.leftFullExtent, 115);
 });
 
-test('reciprocal returns with inverted lanes can bridge the gap between their nodes', async () => {
-  const {bridgeReciprocalReturns} = await helper;
-  const upper = {column: 1, y0: 20, y1: 40}, lower = {column: 1, y0: 110, y1: 135};
-  const down = returnLink({side:'bottom', sx:110, tx:90, sy:38, ty:125, right:145, left:65, shelf:190});
-  const up = returnLink({side:'bottom', sx:110, tx:90, sy:130, ty:35, right:138, left:58, shelf:197});
-  Object.assign(down, {source:upper, target:lower});
-  Object.assign(up, {source:lower, target:upper});
-  const graph = {nodes:[upper,lower], links:[down,up]};
-  const render = l => {
-    const c = l.circularPathData, r = c.localPortBridgeRadius;
-    if (!r) return draw(l);
-    return draw(l).split('L' + c.leftInnerExtent + ' ')[0] +
-      `L${c.leftInnerExtent} ${c.verticalFullExtent}A${r} ${r} 0 0 0 ${c.leftFullExtent} ${c.verticalLeftInnerExtent}` +
-      `L${c.leftFullExtent} ${c.targetY-r}A${r} ${r} 0 0 0 ${c.leftInnerExtent} ${c.targetY}L90 125`;
-  };
-  const original = up.path;
-  const blocked = {...graph, nodes:[upper, lower, {column:1, y0:60, y1:75}]};
-  const longPath = down.path;
-  bridgeReciprocalReturns(blocked, 1, 5, render);
-  assert.equal(down.path, longPath);
-  bridgeReciprocalReturns(graph, 1, 5, render);
-  assert.ok(down.circularPathData.verticalFullExtent < lower.y0);
-  assert.ok(down.circularPathData.verticalFullExtent > upper.y1);
-  assert.equal(up.path, original);
-});
-
 test('packed departures reserve space above the source across different targets', async () => {
   const {compactRenderedLoops} = await helper;
   const a = returnLink({sx: 160, sy: 110, tx: 80, ty: 120, right: 180, left: 60, shelf: 89});
@@ -450,51 +424,6 @@ for (const ordered of [false,true]) {
     assert.equal(a.circularPathData.verticalFullExtent-b.circularPathData.verticalFullExtent,5);
   });
 }
-
-test('ascending bridges turn upward at both ports without reversing a vertical leg', () => {
-  const link = {circularPathData:{sourceX:120,sourceY:220,targetX:100,targetY:80,
-    localPortBridgeRadius:8,rightFullExtent:135,rightInnerExtent:127,leftFullExtent:85,
-    leftInnerExtent:93,verticalFullExtent:150,verticalRightInnerExtent:158,verticalLeftInnerExtent:142}};
-  assert.equal(renderPath(link),'M120 220 L127 220 A8 8 0 0 0 135 212 L135 158 A8 8 0 0 0 127 150 L93 150 A8 8 0 0 1 85 142 L85 88 A8 8 0 0 1 93 80 L100 80');
-});
-
-test('tight reciprocal pair keeps both ends attached and leaves room above the lower node', async () => {
-  const {bridgeReciprocalReturns} = await helper;
-  const upper = {column:1,y0:20,y1:40}, lower = {column:1,y0:65,y1:120};
-  const down = returnLink({side:'bottom',sx:110,tx:90,sy:38,ty:115,right:145,left:65,shelf:190});
-  const up = returnLink({side:'bottom',sx:110,tx:90,sy:118,ty:35,right:138,left:58,shelf:197});
-  Object.assign(down,{source:upper,target:lower});
-  Object.assign(up,{source:lower,target:upper});
-  bridgeReciprocalReturns({nodes:[upper,lower],links:[down,up]},1,5,renderPath);
-  const c = down.circularPathData;
-  assert.ok(c.localPortBridgeRadius > down.width/2);
-  assert.ok(c.verticalFullExtent+down.width/2 <= lower.y0-14);
-  assert.ok(c.verticalRightInnerExtent >= c.sourceY+c.localPortBridgeRadius);
-  assert.match(down.path,/^M110 38 .*L90 115$/);
-});
-
-test('bridge arrival can use a separate elliptical bend without detaching the endpoint', () => {
-  const link = {circularPathData:{sourceX:120,sourceY:60,targetX:100,targetY:220,
-    localPortBridgeRadius:8,rightFullExtent:135,rightInnerExtent:127,leftFullExtent:75,
-    leftInnerExtent:93,leftLargeArcRadius:18,leftShelfVerticalRadius:22,
-    verticalFullExtent:140,verticalRightInnerExtent:132,verticalLeftInnerExtent:162}};
-  assert.equal(renderPath(link),'M120 60 L127 60 A8 8 0 0 1 135 68 L135 132 A8 8 0 0 1 127 140 L93 140 A18 22 0 0 0 75 162 L75 202 A18 18 0 0 0 93 220 L100 220');
-});
-
-test('a short bridge packs its leg against the neighbouring return while retaining label space', async () => {
-  const {bridgeReciprocalReturns} = await helper;
-  const upper = {column:1,y0:20,y1:40}, lower = {column:1,y0:110,y1:135};
-  const down = returnLink({side:'bottom',sx:110,tx:90,sy:38,ty:125,right:145,left:65,shelf:190});
-  const up = returnLink({side:'bottom',sx:110,tx:90,sy:130,ty:35,right:138,left:58,shelf:197});
-  Object.assign(down,{source:upper,target:lower});
-  Object.assign(up,{source:lower,target:upper});
-  bridgeReciprocalReturns({nodes:[upper,lower],links:[down,up]},1,5,renderPath);
-  const c = down.circularPathData;
-  assert.ok(c.localPortBridgeRadius > 0);
-  assert.equal(c.leftFullExtent-up.circularPathData.leftFullExtent,5);
-  assert.ok(c.verticalFullExtent+down.width/2 <= lower.y0-20);
-  assert.equal(down.path,renderPath(down));
-});
 
 for (const ordered of [false,true]) {
   test(`wide inter-column departures recover circular bends when space permits (ordered=${ordered})`, async () => {
@@ -609,3 +538,248 @@ test('enclosing return closes the lane vacated by an inset departure', async () 
   assert.equal(enclosing.path,renderPath(enclosing));
   assert.match(down.path,/^M110 120 .*L90 275$/);
 });
+
+test('a local return does not split adjacent legs to a common target', async () => {
+  const {bridgeReciprocalReturns} = await helper;
+  const inner = returnLink({sx:200,sy:110,tx:100,ty:105,right:215,left:80,shelf:25});
+  const outer = returnLink({sx:200,sy:175,tx:100,ty:100,right:225,left:75,shelf:20,radius:20});
+  const local = returnLink({sx:200,sy:170,tx:185,ty:100,right:220,left:165,shelf:65,radius:15});
+  outer.target = inner.target;
+  local.source = outer.source;
+  local.target = inner.source;
+  outer.source.sourceLinks = [outer,local];
+  inner.source.sourceLinks = [inner];
+  const graph = {nodes:[],links:[inner,outer,local]};
+  bridgeReciprocalReturns(graph,1,5,draw);
+  assert.equal(outer.circularPathData.rightFullExtent-inner.circularPathData.rightFullExtent,5);
+  assert.equal(inner.circularPathData.rightFullExtent-local.circularPathData.rightFullExtent,5);
+  for (const link of graph.links) assert.equal(link.path,draw(link));
+});
+
+for (const ordered of [false,true]) {
+  test('reciprocal legs follow the next available lane after a turn, ordering='+ordered, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const inner = returnLink({sx:200,sy:210,tx:100,ty:105,right:220,left:80,shelf:25,radius:15});
+    const outer = returnLink({sx:200,sy:335,tx:100,ty:100,right:230,left:75,shelf:20,radius:25});
+    const local = returnLink({sx:200,sy:330,tx:185,ty:200,right:225,left:165,shelf:130,radius:20});
+    const reverse = returnLink({sx:200,sy:205,tx:185,ty:330,right:215,left:140,shelf:55,radius:10});
+    outer.target = inner.target;
+    local.source = reverse.target = outer.source;
+    local.target = reverse.source = inner.source;
+    outer.source.sourceLinks = [outer,local];
+    inner.source.sourceLinks = [inner,reverse];
+    const graph = {nodes:[],links:[inner,outer,local,reverse]};
+    for (const link of graph.links) link.path = renderPath(link);
+    bridgeReciprocalReturns(graph,1,5,renderPath,ordered);
+    for (const [link,neighbour,atSource] of [[local,outer,true],[reverse,inner,false]]) {
+      const c = link.circularPathData;
+      assert.ok(c.rightTransition);
+      const x = atSource ? c.rightTransition.x : c.rightFullExtent;
+      assert.equal(neighbour.circularPathData.rightFullExtent-x,5);
+      assert.match(link.path,/C/);
+      assert.equal(link.path,renderPath(link));
+    }
+  });
+}
+
+for (const ordered of [false,true]) {
+  test('a middle column does not split a shared arrival bundle, ordering='+ordered, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const outer = returnLink({sx:300,sy:150,tx:60,ty:140,right:330,left:25,shelf:20});
+    const short = returnLink({sx:300,sy:145,tx:170,ty:120,right:325,left:150,shelf:25});
+    const middle = returnLink({sx:185,sy:115,tx:60,ty:145,right:210,left:30,shelf:30});
+    short.source = outer.source = {column:3,y0:130};
+    middle.source = short.target = {column:2,y0:100};
+    middle.target = outer.target = {column:1,y0:120};
+    const graph = {nodes:[],links:[short,outer,middle]};
+    for (const link of graph.links) link.path = renderPath(link);
+    bridgeReciprocalReturns(graph,1,5,renderPath,ordered);
+    assert.equal(middle.circularPathData.verticalFullExtent,outer.circularPathData.verticalFullExtent+5);
+    assert.equal(short.circularPathData.shelfTransition.y,middle.circularPathData.verticalFullExtent+5);
+    assert.equal(short.circularPathData.verticalFullExtent,middle.circularPathData.verticalFullExtent);
+    assert.equal(short.path,renderPath(short));
+  });
+}
+
+
+for (const ordered of [false,true]) {
+  test('opposite isolated turns release excess radius together, ordering='+ordered, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const up = returnLink({sx:240,sy:200,tx:120,ty:170,right:305,left:45,shelf:40,radius:60});
+    const down = returnLink({side:'bottom',sx:240,sy:160,tx:120,ty:190,right:310,left:40,shelf:330,radius:65});
+    up.circularPathData.rightSmallArcRadius = 30;
+    for (const link of [up,down]) {
+      const c = link.circularPathData;
+      c.leftInnerExtent = 115;
+      c.leftFullExtent = 108;
+      c.leftSmallArcRadius = c.leftLargeArcRadius = 7;
+      c.verticalLeftInnerExtent = c.verticalFullExtent+(link === up ? 7 : -7);
+      link.path = renderPath(link);
+    }
+    const graph = {nodes:[],links:[down,up]};
+    bridgeReciprocalReturns(graph,1,5,renderPath,ordered);
+    for (const link of graph.links) {
+      const c = link.circularPathData;
+      assert.ok(c.rightFullExtent-c.sourceX < 40);
+      assert.equal(c.rightLargeArcRadius,c.rightSmallArcRadius);
+      assert.equal(link.path,renderPath(link));
+    }
+    assert.equal(down.circularPathData.rightFullExtent-up.circularPathData.rightFullExtent,5);
+  });
+}
+
+for (const ordered of [false,true]) {
+  test('packed shelves keep the same clearance around the right bend, ordering='+ordered, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const outer = returnLink({sx:220,sy:95,tx:90,ty:140,right:255,left:50,shelf:20,radius:30});
+    const middle = returnLink({sx:220,sy:90,tx:200,ty:250,right:245,left:160,shelf:25,radius:20});
+    const inner = returnLink({sx:220,sy:85,tx:200,ty:175,right:240,left:165,shelf:30,radius:15});
+    Object.assign(outer.circularPathData,{rightDepartureInnerExtent:230,rightSourceLargeArcRadius:25,rightSmallArcRadius:20});
+    const links = [middle,outer,inner];
+    for (const l of links) {
+      l.source = outer.source;
+      const c = l.circularPathData;
+      c.leftLargeArcRadius = c.leftSmallArcRadius = 8;
+      c.leftInnerExtent = c.leftFullExtent+8;
+      c.verticalLeftInnerExtent = c.verticalFullExtent+8;
+      if (l !== outer) l.target.column = l.source.column;
+      l.path = renderPath(l);
+    }
+    bridgeReciprocalReturns({nodes:[],links},1,5,renderPath,ordered);
+    const [a,b,c] = [outer,middle,inner].map(l=>l.circularPathData);
+    assert.equal(a.rightFullExtent-b.rightFullExtent,5);
+    assert.equal(b.rightFullExtent-c.rightFullExtent,5);
+    for (const l of [middle,inner]) {
+      assert.equal(l.circularPathData.verticalRightInnerExtent,a.verticalRightInnerExtent);
+      assert.equal(l.path,renderPath(l));
+    }
+  });
+}
+
+for (const ordered of [false,true]) {
+  test('an upper loop releases label space after its neighbour moves away, ordering='+ordered, async () => {
+    const {compactRenderedLoops,bridgeReciprocalReturns} = await helper;
+    const loop = returnLink({sx:120,sy:180,tx:100,ty:180,right:135,left:85,shelf:120});
+    const outer = returnLink({sx:220,sy:210,tx:100,ty:185,right:240,left:80,shelf:115});
+    loop.source = loop.target = outer.target = {column:1,y0:178,y1:200};
+    const graph = {links:[loop,outer],nodes:[]};
+    compactRenderedLoops(graph,1,renderPath);
+    assert.equal(loop.circularPathData.verticalFullExtent,120);
+    const c = outer.circularPathData;
+    c.verticalFullExtent -= 50;
+    c.verticalLeftInnerExtent -= 50;
+    c.verticalRightInnerExtent -= 50;
+    outer.path = renderPath(outer);
+    bridgeReciprocalReturns(graph,1,5,renderPath,ordered);
+    assert.equal(loop.circularPathData.verticalFullExtent,152);
+    assert.equal(loop.path,renderPath(loop));
+  });
+}
+
+for (const ordered of [false,true]) {
+  test('a short return fits under the arrival end of a stepped shelf, ordering='+ordered, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const outgoing = returnLink({sx:220,sy:210,tx:100,ty:140,right:240,left:80,shelf:65});
+    const incoming = returnLink({sx:420,sy:195,tx:200,ty:210,right:440,left:180,shelf:120});
+    incoming.target = outgoing.source;
+    incoming.source.column = 3;
+    const c = incoming.circularPathData;
+    c.shelfTransition = {start:300,mid:325,end:350,y:70};
+    c.verticalLeftInnerExtent = 80;
+    const links = [outgoing,incoming];
+    for (const l of links) l.path = renderPath(l);
+    const original = incoming.path;
+    bridgeReciprocalReturns({nodes:[],links},1,5,renderPath,ordered);
+    assert.equal(outgoing.circularPathData.verticalFullExtent,75);
+    assert.equal(incoming.path,original);
+    assert.equal(outgoing.path,renderPath(outgoing));
+  });
+}
+
+const {parsePath} = require('./helpers/circular-path-geometry.cjs');
+for (const distance of [25,70,160]) for (const side of ['bottom','top']) {
+  test('reciprocal turns keep an exterior '+side+' shelf across a '+distance+'px gap', async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const upper = {column:1,y0:80,y1:100}, lower = {column:1,y0:100+distance,y1:125+distance};
+    const shelf = side==='bottom' ? lower.y1+55 : upper.y0-55;
+    const down = returnLink({side,sx:110,tx:90,sy:98,ty:lower.y1-10,right:145,left:65,shelf});
+    const up = returnLink({side,sx:110,tx:90,sy:lower.y1-5,ty:95,right:138,left:58,
+      shelf:shelf+(side==='bottom'?7:-7)});
+    Object.assign(down,{source:upper,target:lower});
+    Object.assign(up,{source:lower,target:upper});
+    const links = [down,up];
+    for (const link of links) link.path = renderPath(link);
+    bridgeReciprocalReturns({nodes:[upper,lower],links},1,5,renderPath);
+    for (const link of links) {
+      const path = parsePath(link.path);
+      const c = link.circularPathData;
+      assert.deepEqual(path[0].nums,[110,c.sourceY]);
+      assert.deepEqual(path.at(-1).nums,[90,c.targetY]);
+      assert.deepEqual(path.filter(p=>p.cmd==='A').map(p=>p.nums[4]),
+        Array(4).fill(side==='bottom'?1:0));
+      const y = path[5].nums[1];
+      assert.ok(side==='bottom' ? y-link.width/2>=lower.y1 : y+link.width/2<=upper.y0);
+      assert.equal(link.path,renderPath(link));
+    }
+  });
+}
+
+test('overlapping stacked returns get separate shelves and vertical legs', async () => {
+  const {bridgeReciprocalReturns} = await helper;
+  const top = {column:1,y0:20,y1:60}, mid = {column:1,y0:120,y1:150}, low = {column:1,y0:190,y1:220};
+  const links = [mid,low].map((target,i) => {
+    const link = returnLink({side:'bottom',sx:120,sy:50+i*5,tx:100,ty:target.y1-5,
+      right:140,left:80-i*5,shelf:260,radius:7});
+    Object.assign(link,{source:top,target});
+    link.path = renderPath(link);
+    return link;
+  });
+  bridgeReciprocalReturns({nodes:[top,mid,low],links},1,5,renderPath);
+  const [a,b] = links.map(l=>l.circularPathData);
+  assert.ok(Math.abs(a.verticalFullExtent-b.verticalFullExtent)>=5);
+  assert.ok(Math.abs(a.rightFullExtent-b.rightFullExtent)>=5);
+  for (const link of links) assert.equal(link.path,renderPath(link));
+});
+
+test('descending return surrounds the target loop without inheriting a distant turn', async () => {
+  const {bridgeReciprocalReturns} = await helper;
+  const upper = {column:1,y0:20,y1:40}, lower = {column:1,y0:65,y1:135};
+  const down = returnLink({side:'bottom',sx:110,tx:90,sy:38,ty:115,right:175,left:35,shelf:240,radius:45});
+  const up = returnLink({side:'bottom',sx:110,tx:90,sy:120,ty:35,right:145,left:55,shelf:205});
+  const loop = returnLink({side:'bottom',sx:110,tx:90,sy:130,ty:130,right:125,left:75,shelf:155});
+  Object.assign(down,{source:upper,target:lower});
+  Object.assign(up,{source:lower,target:upper});
+  Object.assign(loop,{source:lower,target:lower});
+  const links = [down,up,loop];
+  for (const link of links) link.path = renderPath(link);
+  bridgeReciprocalReturns({nodes:[upper,lower],links},1,5,renderPath);
+  const c = down.circularPathData;
+  assert.equal(c.verticalFullExtent,160);
+  assert.equal(c.rightFullExtent,130);
+  assert.equal(c.leftFullExtent,70);
+  assert.equal(down.path,renderPath(down));
+});
+
+for (const gap of [1,3]) {
+  test('reciprocal arrival clears both bends around a loop with a short leg, gap='+gap, async () => {
+    const {bridgeReciprocalReturns} = await helper;
+    const {samplePath,minDistance} = require('./helpers/circular-path-geometry.cjs');
+    const upper = {column:1,y0:20,y1:40}, lower = {column:1,y0:65,y1:135};
+    const down = returnLink({side:'bottom',sx:110,tx:90,sy:38,ty:126-gap,right:175,left:35,shelf:240,radius:45});
+    const up = returnLink({side:'bottom',sx:110,tx:90,sy:124,ty:35,right:145,left:70,shelf:205,radius:15});
+    const loop = returnLink({side:'bottom',sx:110,tx:90,sy:130,ty:130,right:125,left:75,shelf:151});
+    Object.assign(down,{source:upper,target:lower});
+    Object.assign(up,{source:lower,target:upper});
+    Object.assign(loop,{source:lower,target:lower});
+    const links = [down,up,loop];
+    for (const link of links) link.path = renderPath(link);
+    bridgeReciprocalReturns({nodes:[upper,lower],links},gap,5,renderPath);
+    // The right departure legitimately crosses the reverse link.
+    const arrival = l => samplePath(l.path,160).filter(([x])=>x<=90);
+    for (const [inner,outer] of [[loop,down],[down,up]]) {
+      const clearance = minDistance(arrival(inner),arrival(outer))-(inner.width+outer.width)/2;
+      assert.ok(Math.abs(clearance-gap)<0.05, 'arrival clearance '+clearance);
+    }
+    assert.equal(up.path,renderPath(up));
+  });
+}

@@ -71,3 +71,65 @@ for (const circularSourceOrdering of [false, true]) {
     }
   });
 }
+
+for (const circularSourceOrdering of [false, true]) {
+  test(`a thick loop above a short reciprocal target keeps the lower shelf (ordered=${circularSourceOrdering})`, () => {
+    const nodes = ['in','a','b','out'].map((name,i) => ({
+      name, horizontalSort:[0,1,1,2][i], verticalSort:4-i
+    }));
+    const links = [
+      ['in','a',8], ['a','b',5], ['b','a',4], ['b','in',3], ['b','out',2],
+      ['a','out',23], ['a','a',45], ['a','in',9], ['out','a',4]
+    ].map(([source,target,value]) => ({source,target,value}));
+    const chart = new SankeyChart({
+      id:n=>n.name, width:900, height:600, scale:0.3,
+      nodes:{data:nodes, horizontalSort:true, verticalSort:true, circularSourceOrdering},
+      links:{data:links, circularGap:1, baseRadius:5}
+    });
+    chart.process();
+    const down = chart.graph.links.find(l => l.source.name === 'a' && l.target.name === 'b');
+    assert.ok(down.source.y1 < down.target.y0);
+    assert.equal(down.circularLinkType, 'bottom');
+    // Check the rendered path too. Compaction used to silently replace
+    // the lower shelf by a bridge while keeping the assigned side.
+    const path = parsePath(down.path);
+    const shelves = path.filter(({cmd,nums:[x,y]},i) => cmd === 'L' &&
+      Math.abs(path[i-1].nums.at(-1)-y)<1e-6 &&
+      path[i-1].nums.at(-2) >= down.source.x1 && x <= down.target.x0);
+    assert.equal(shelves.length,1);
+    assert.ok(shelves[0].nums[1]-down.width/2 >= down.target.y1);
+  });
+}
+
+for (const circularSourceOrdering of [false,true]) for (const scale of [0.5,0.7,1]) {
+  test('stacked reciprocal paths wrap outside both nodes, ordered='+circularSourceOrdering+', scale='+scale, () => {
+    const nodes = ['in','a','b','out'].map((name,i) => ({
+      name, horizontalSort:[0,1,1,2][i], verticalSort:4-i
+    }));
+    const links = [
+      ['in','a',12], ['a','b',8], ['b','a',9], ['b','in',12],
+      ['a','out',9], ['b','out',15], ['b','b',22], ['a','in',7]
+    ].map(([source,target,value]) => ({source,target,value}));
+    const chart = new SankeyChart({
+      id:n=>n.name, width:900, height:600, scale,
+      nodes:{data:nodes, horizontalSort:true, verticalSort:true, circularSourceOrdering},
+      links:{data:links, circularGap:1, baseRadius:5}
+    });
+    chart.process();
+    const pair = chart.graph.links.filter(l=>l.circular && !l.isVirtual &&
+      l.source!==l.target && l.source.column===l.target.column);
+    assert.equal(pair.length,2);
+    for (const link of pair) {
+      const {source,target,width} = link;
+      const path = parsePath(link.path);
+      const shelves = path.filter(({cmd,nums:[x,y]},i) => cmd==='L' &&
+        Math.abs(path[i-1].nums.at(-1)-y)<1e-6 &&
+        path[i-1].nums.at(-2)>=source.x1 && x<=target.x0);
+      assert.equal(shelves.length,1);
+      const y = shelves[0].nums[1];
+      assert.ok(link.circularLinkType==='top'
+        ? y+width/2 <= Math.min(source.y0,target.y0)
+        : y-width/2 >= Math.max(source.y1,target.y1));
+    }
+  });
+}

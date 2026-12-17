@@ -96,7 +96,21 @@ export function _selfLoopLabelAnchorY(d) {
     // Not enough room inside the loop -> move the percent outside the loop on the outer side.
     const halfW = Math.max(1, d.width || 0) / 2;
     const offset = 10 + halfW;
-    if (d.circularLinkType === "top") return Math.max(0, vfe - offset);
+    if (d.circularLinkType === "top") {
+      // A nested loop can have a return shelf directly above its stroke.
+      // Keep the outside percentage clear of the entire packed run.
+      let y = vfe - offset;
+      const shelves = (d.target.targetLinks || []).filter(l => l !== d &&
+        l.circularLinkType === "top" && l.circularPathData && !l.isVirtual)
+        .map(l => ({
+          y: l.circularPathData.shelfTransition?.y ?? l.circularPathData.verticalFullExtent,
+          half: Math.max(1, l.width || 0) / 2
+        })).sort((a,b) => b.y - a.y);
+      for (const shelf of shelves) {
+        if (Math.abs(shelf.y - y) < shelf.half + 8) y = shelf.y - shelf.half - 10;
+      }
+      return Math.max(0, y);
+    }
     return vfe + offset;
   }
 
@@ -1271,6 +1285,24 @@ function selectCircularLinkTypes(
   });
 
   return graph;
+}
+
+// A thick self-loop below the source crowds the gap above a short
+// target. Reserve the outside lane before sorting the ports.
+function reserveLowerReturns(graph) {
+  const labelHeight = 20;
+  for (const link of graph.links) {
+    const {source, target} = link;
+    if (!link.circular || link.isVirtual || link._forceCircularLinkType ||
+        source.column !== target.column || !(source.y1 < target.y0) ||
+        target.y1 - target.y0 >= labelHeight ||
+        !source.sourceLinks.some(l => l.target === source &&
+          l.circularLinkType === 'bottom' && l.width >= labelHeight) ||
+        target.sourceLinks.some(l => l.target === target)) continue;
+    const reverse = target.sourceLinks.find(l => l.circular && l.target === source);
+    if (!reverse || reverse._forceCircularLinkType) continue;
+    link.circularLinkType = reverse.circularLinkType = 'bottom';
+  }
 }
 
 // A stack of mutually connected nodes with self-loops can share a top
@@ -2688,6 +2720,7 @@ class SankeyChart {
     // Synchronize bidirectional circular links to prevent overlap
     this.graph = synchronizeBidirectionalLinks(this.graph, this.config.id);
     if (this.config.nodes.verticalSort) routeStackedReturns(this.graph, sortNodes);
+    reserveLowerReturns(this.graph);
     _captureBacklinkStage("after/selectCircularLinkTypes#2");
     // Update node circularLinkType based on predominant link types
     this.graph = computeNodeValues(this.graph);

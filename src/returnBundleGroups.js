@@ -25,7 +25,7 @@ export function preserveReturnBundleGroups(graph, gap, baseRadius = 5) {
     const singleFamily = bundles.length === 1;
     if (singleFamily && members.some(l => l.target !== members[0].target ||
         l.circularPathData.sourcePortWrap || l.circularPathData.mirroredSourceRadius ||
-        l.circularPathData.localPortBridgeRadius || l.circularPathData.localForwardRadius ||
+        l.circularPathData.localForwardRadius ||
         l.circularPathData.localDownwardRadius ||
         Math.abs(l.circularPathData.sourceX - members[0].circularPathData.sourceX) > 1e-6)) continue;
     if (singleFamily) {
@@ -146,7 +146,7 @@ export function compactTopReturnShelves(graph, gap, baseRadius = 5) {
     if (!link.circular || link.isVirtual || link.circularLinkType !== 'top' ||
         link.source === link.target || link.source.column < link.target.column || !c ||
         c.sourcePortWrap || c.mirroredSourceRadius || c.leftShelfArcRadius ||
-        c.localPortBridgeRadius || c.localForwardRadius) continue;
+        c.localForwardRadius) continue;
     if (!groups.has(link.target)) groups.set(link.target, []);
     groups.get(link.target).push(link);
   }
@@ -249,7 +249,7 @@ export function groupTopSourceLegs(graph, gap, baseRadius = 5) {
   for (const links of columns.values()) {
     if (links.some(l => l.source.column <= l.target.column || !l.circularPathData ||
         l.circularPathData.sourcePortWrap || l.circularPathData.mirroredSourceRadius ||
-        l.circularPathData.localPortBridgeRadius || l.circularPathData.localForwardRadius ||
+        l.circularPathData.localForwardRadius ||
         Math.abs(l.circularPathData.sourceX - links[0].circularPathData.sourceX) > 1e-6)) continue;
     const targets = new Map();
     for (const link of links) {
@@ -291,7 +291,7 @@ export function roundPinchedTopArrivals(graph, gap, baseRadius = 5) {
   const simple = link => {
     const c = link.circularPathData;
     return !c.sourcePortWrap && !c.mirroredSourceRadius && !c.leftShelfArcRadius &&
-      !c.localPortBridgeRadius && !c.localForwardRadius && !c.localDownwardRadius;
+      !c.localForwardRadius && !c.localDownwardRadius;
   };
   for (const link of top) {
     if (!simple(link)) continue;
@@ -355,7 +355,7 @@ export function clearForeignSourceSelfLoops(graph, gap) {
   for (const link of real) {
     const c = link.circularPathData;
     if (link.source === link.target || c.sourcePortWrap || c.mirroredSourceRadius ||
-        c.localPortBridgeRadius || c.localForwardRadius || c.localDownwardRadius) continue;
+        c.localForwardRadius || c.localDownwardRadius) continue;
     const key = link.source.column + '|' + link.circularLinkType;
     if (!corridors.has(key)) corridors.set(key, []);
     corridors.get(key).push(link);
